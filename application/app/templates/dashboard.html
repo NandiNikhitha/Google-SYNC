@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Google Sheets Sync</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>Sync Dashboard</h1>
+        <div class="user-info">
+            <p>Logged in as: <strong>{{ user_email }}</strong></p>
+        </div>
+
+        <form id="syncForm">
+            <div class="form-group">
+                <label for="spreadsheetId">Google Spreadsheet ID</label>
+                <input type="text" id="spreadsheetId" name="spreadsheet_id" placeholder="Enter Spreadsheet ID to sync all its sheets" required>
+            </div>
+            <button type="submit" class="button">Sync All Sheets</button>
+        </form>
+
+        <div id="status"></div>
+
+        <!-- Tab Navigation -->
+        <div class="tab-nav" id="tabNav">
+            {% if synced_sheets %}
+            {% for sheet_name in synced_sheets.keys() %}
+            <button class="tab-button {% if loop.first %}active{% endif %}" onclick="openTab(event, '{{ sheet_name }}')">{{ sheet_name }}</button>
+            {% endfor %}
+            {% endif %}
+        </div>
+
+        <!-- Tab Content -->
+        <div id="tabContentContainer">
+            {% if synced_sheets %}
+            {% for sheet_name, sheet_data in synced_sheets.items() %}
+            <div id="{{ sheet_name }}" class="tab-content {% if loop.first %}active{% endif %}">
+                <div class="data-table-container">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Invoice ID</th>
+                                <th>Customer</th>
+                                <th>Amount</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for invoice in sheet_data.invoices %}
+                            <tr>
+                                <td>{{ invoice.invoice_id }}</td>
+                                <td>{{ invoice.customer_name }}</td>
+                                <td>{{ "%.2f"|format(invoice.amount) }}</td>
+                                <td>{{ invoice.status }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            {% endfor %}
+            {% else %}
+            <p class="no-data" id="noDataMessage">No data synced yet. Enter a Spreadsheet ID to begin.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <script>
+        const syncForm = document.getElementById('syncForm');
+        const statusDiv = document.getElementById('status');
+        const tabNav = document.getElementById('tabNav');
+        const tabContentContainer = document.getElementById('tabContentContainer');
+        const noDataMessage = document.getElementById('noDataMessage');
+
+        function openTab(evt, sheetName) {
+            // Hide all tab content
+            document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+            // Deactivate all tab buttons
+            document.querySelectorAll('.tab-button').forEach(button => button.classList.remove('active'));
+            // Show the selected tab content and activate its button
+            document.getElementById(sheetName).classList.add('active');
+            evt.currentTarget.classList.add('active');
+        }
+
+        function renderUI(data) {
+            tabNav.innerHTML = '';
+            tabContentContainer.innerHTML = '';
+
+            if (noDataMessage) {
+                noDataMessage.style.display = 'none';
+            }
+
+            const sheetNames = Object.keys(data.synced_sheets);
+
+            if (sheetNames.length === 0) {
+                tabContentContainer.innerHTML = `<p class="no-data">No data synced yet.</p>`;
+                return;
+            }
+
+            sheetNames.forEach((sheetName, index) => {
+                const sheetData = data.synced_sheets[sheetName];
+
+                // Create Tab Button
+                const button = document.createElement('button');
+                button.className = `tab-button ${index === 0 ? 'active' : ''}`;
+                button.textContent = sheetName;
+                button.onclick = (event) => openTab(event, sheetName);
+                tabNav.appendChild(button);
+
+                // Create Tab Content
+                const contentDiv = document.createElement('div');
+                contentDiv.id = sheetName;
+                contentDiv.className = `tab-content ${index === 0 ? 'active' : ''}`;
+
+                let tableRows = '';
+                sheetData.invoices.forEach(invoice => {
+                    const amount = parseFloat(invoice.amount).toFixed(2);
+                    tableRows += `
+                            <tr>
+                                <td>${invoice.invoice_id}</td>
+                                <td>${invoice.customer_name}</td>
+                                <td>${amount}</td>
+                                <td>${invoice.status}</td>
+                            </tr>
+                        `;
+                });
+
+                contentDiv.innerHTML = `
+                        <div class="data-table-container">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Invoice ID</th>
+                                        <th>Customer</th>
+                                        <th>Amount</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${tableRows}</tbody>
+                            </table>
+                        </div>
+                    `;
+                tabContentContainer.appendChild(contentDiv);
+            });
+        }
+
+        syncForm.addEventListener('submit', async function (event) {
+            event.preventDefault();
+            const spreadsheetId = document.getElementById('spreadsheetId').value;
+
+            statusDiv.className = 'loading';
+            statusDiv.textContent = 'Syncing all sheets... This may take a moment.';
+
+            try {
+                const response = await fetch('/sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ spreadsheet_id: spreadsheetId }),
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    statusDiv.className = 'success';
+                    statusDiv.textContent = result.message;
+                    renderUI(result);
+                } else {
+                    statusDiv.className = 'error';
+                    statusDiv.textContent = `Error: ${result.detail || result.message}`;
+                }
+            } catch (error) {
+                statusDiv.className = 'error';
+                statusDiv.textContent = 'A network error occurred. Please try again.';
+                console.error('Sync failed:', error);
+            }
+        });
+    </script>
+</body>
+</html>
